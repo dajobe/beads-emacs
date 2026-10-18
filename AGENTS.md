@@ -14,7 +14,7 @@
   explanatory body, and concrete `*` bullets; name modified functions in
   relevant bullets.
 
-<!-- bv-agent-instructions-v6 -->
+<!-- bv-agent-instructions-v7 -->
 
 ---
 
@@ -67,6 +67,9 @@ bv --robot-next          # Minimal: just the single top pick + claim command
 # repository it is 7% smaller than JSON for --robot-graph but 9-15% LARGER for
 # nested payloads (--robot-triage, --robot-plan, --robot-insights,
 # --robot-label-health); use --stats to see both sizes before adopting it.
+# TOON encoding shells out to the tru binary. With no encoder installed,
+# --format toon prints a fallback warning, emits JSON with output_format "json",
+# and --stats prints no sizes at all.
 bv --robot-graph --format toon
 bv --robot-triage --format toon --stats
 ```
@@ -90,9 +93,10 @@ or guarantee that a later claim succeeds.
 | `--robot-diff --diff-since <ref>` | Changes since ref: new/closed/modified issues |
 | `--robot-graph [--graph-format=json\|dot\|mermaid]` | Dependency graph export |
 
-Every robot command emits one JSON object; with `--graph-format=dot` or
-`mermaid` the diagram text is the `graph` field (`bv --robot-graph
---graph-format=dot | jq -r .graph`), not the whole output.
+Robot analysis commands default to JSON; `--format toon` selects TOON, and
+`--robot-help` defaults to text. In JSON mode, `--graph-format=dot` or `mermaid`
+puts diagram text in the `graph` field (`bv --robot-graph --graph-format=dot |
+jq -r .graph`).
 
 #### Scoping & Filtering
 
@@ -109,6 +113,11 @@ Use exactly one command family, matching the tracker configured for the
 repository.
 
 #### Rust beads_rust (`br`)
+
+Use `br` 0.6.0 or newer when executing saved claim commands. It rechecks
+deferred status and future `defer_until` values when the claim runs, so a
+recommendation captured before a deferral cannot bypass it. This requirement
+applies to executing tracker claims.
 
 ```bash
 br ready --json                       # Show issues ready to work (no blockers)
