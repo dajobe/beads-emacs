@@ -14,7 +14,7 @@
   explanatory body, and concrete `*` bullets; name modified functions in
   relevant bullets.
 
-<!-- bv-agent-instructions-v7 -->
+<!-- bv-agent-instructions-v8 -->
 
 ---
 
@@ -74,12 +74,14 @@ bv --robot-graph --format toon
 bv --robot-triage --format toon --stats
 ```
 
-Recommendations can include blocked or assigned work;
-`triage.quick_ref.top_picks` reflects snapshot readiness. A suggested action
-records its original local ID, working directory, and tracker route. Use that
-route rather than a namespaced display ID or an unrelated current directory.
-Inspect current tracker state before execution: analysis does not reserve work
-or guarantee that a later claim succeeds.
+By default, `triage.recommendations` and `triage.quick_ref.top_picks` surface
+ready, actionable leaf work (pass `--robot-include-inactive` to inspect blocked,
+deferred, parked, or umbrella epic items; assigned `in_progress` items remain
+marked `claimable=false`). A suggested action records its original local ID,
+working directory, and tracker route. Use that route rather than a namespaced
+display ID or an unrelated current directory. Inspect current tracker state
+before execution: analysis does not reserve work or guarantee that a later claim
+succeeds.
 
 #### Other bv Commands
 
@@ -89,8 +91,10 @@ or guarantee that a later claim succeeds.
 | `--robot-priority` | Priority misalignment detection with confidence |
 | `--robot-insights` | Full metrics: PageRank, betweenness, HITS, eigenvector, critical path, cycles, k-core |
 | `--robot-alerts` | Stale issues, blocking cascades, priority mismatches |
+| `--check-drift --robot-drift` | Baseline drift evaluation + live issue health alerts |
 | `--robot-suggest` | Hygiene: duplicates, missing deps, label suggestions, cycle breaks |
 | `--robot-diff --diff-since <ref>` | Changes since ref: new/closed/modified issues |
+| `--bead-history <id>` | Single-bead lifecycle events and correlated git commits |
 | `--robot-graph [--graph-format=json\|dot\|mermaid]` | Dependency graph export |
 
 Robot analysis commands default to JSON; `--format toon` selects TOON, and
@@ -162,8 +166,8 @@ bd export -o .beads/issues.jsonl        # Refresh the compatibility export read 
 - **Priority**: P0=critical, P1=high, P2=medium, P3=low, P4=backlog (use numbers
   0-4, not words)
 - **Types**: task, bug, feature, epic, chore, docs, question
-- **Blocking**: Use `br dep add <issue> <depends-on>` or `bd dep add <issue>
-  <depends-on>` to add dependencies
+- **Blocking**: Use `br dep add <issue> <depends-on>` or `bd dep
+  add <issue> <depends-on>` to add dependencies
 
 ### Git Policy
 
