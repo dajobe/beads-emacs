@@ -4,7 +4,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;; Author: Dave Beckett <dave@dajobe.org>
-;; Version: 0.1.5
+;; Version: 0.1.6
 ;; Package-Requires: ((emacs "29.1") (transient "0.3.7"))
 ;; Keywords: tools, project
 ;; URL: https://github.com/dajobe/beads-emacs
@@ -24,7 +24,7 @@
 (require 'beads-edit)
 (require 'beads-transient)
 
-(defconst beads-version "0.1.5"
+(defconst beads-version "0.1.6"
   "Version of the beads-emacs package.
 
 Keep this in sync with the Version header in beads.el.")

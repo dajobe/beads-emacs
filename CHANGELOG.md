@@ -8,6 +8,17 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-11-27
+
+### Fixed
+
+- Fixed byte compilation on Emacs 31 by replacing the obsolete `when-let` macro
+  in the blocker analysis view.
+- Fixed incremental builds so they load newer source files when bytecode is
+  stale.
+- Fixed Makefile quoting so package-lint runs when installed, and reworded the
+  priority comparator docstring to resolve a Checkdoc warning.
+
 ## [0.1.5] - 2026-11-27
 
 ### Added
