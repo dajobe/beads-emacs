@@ -7,8 +7,8 @@
 
 ;;; Commentary:
 
-;; Read-only renderers for the structured triage and planning interfaces of
-;; `bv'.  Issue identifiers are buttons leading to detail buffers.
+;; Read-only renderers for the structured analysis interfaces of `bv'.
+;; Issue identifiers are buttons leading to detail buffers.
 
 ;;; Code:
 
@@ -21,6 +21,7 @@
 
 (declare-function beads-show "beads-show" (id &optional workspace))
 (declare-function beads-menu "beads-transient" ())
+(defvar beads-show-id)
 
 (defvar beads-triage-mode-map
   (let ((map (make-sparse-keymap)))
@@ -50,6 +51,9 @@
 
 (defvar-local beads-triage-kind 'triage
   "Analysis kind displayed in the current buffer.")
+
+(defvar-local beads-triage-issue-id nil
+  "Issue ID being analyzed in the current blocker chain buffer.")
 
 (defvar-local beads-triage-data nil
   "Last successful normalized analysis response.")
@@ -227,15 +231,57 @@
             (when repair
               (insert "      " (beads-triage--string repair) "\n")))))))))
 
+(defun beads-triage--blocker-status (blocker)
+  "Return the display status for root BLOCKER."
+  (let ((status (beads-object-get blocker 'status)))
+    (cond
+     ((equal status "in_progress") "In progress")
+     ((and (equal status "open")
+           (eq (beads-object-get blocker 'actionable) t)) "Ready")
+     (t (capitalize (replace-regexp-in-string
+                     "_" " " (or status "unknown")))))))
+
+(defun beads-triage--render-blocker-chain (result)
+  "Render a blocker chain RESULT."
+  (beads-triage--heading "Why blocked?")
+  (beads-triage--issue-button
+   `((id . ,(beads-object-get result 'target_id))
+     (title . ,(beads-object-get result 'target_title))))
+  (insert "\n\n")
+  (if (eq (beads-object-get result 'is_blocked) :json-false)
+      (insert "No unresolved dependency blockers found.\n")
+    (when (eq (beads-object-get result 'has_cycle) t)
+      (insert "Dependency cycle detected.\n\n"))
+    (when-let ((roots (beads-object-get result 'root_blockers)))
+      (beads-triage--heading "Root blockers" 2)
+      (dolist (root roots)
+        (insert "  • ")
+        (beads-triage--issue-button root)
+        (insert (format "  [%s]\n" (beads-triage--blocker-status root))))
+      (insert "\n"))
+    (beads-triage--heading "Unresolved blocker chain" 2)
+    (dolist (node (beads-object-get result 'chain))
+      (let ((depth (beads-object-get node 'depth 0)))
+        (when (> depth 0)
+          (insert "  • ")
+          (beads-triage--issue-button node)
+          (insert (format "  [depth %d]\n" depth)))))))
+
 (defun beads-triage-render (kind data)
   "Render analysis DATA of KIND in the current buffer."
   (let ((inhibit-read-only t)
-        (position (point)))
+        (position (point))
+        (result (beads-object-get data 'result)))
+    (when (eq kind 'blocker-chain)
+      (unless (and (beads-object-get result 'target_id)
+                   (memq (beads-object-get result 'is_blocked) '(t :json-false)))
+        (signal 'beads-json-error (list "Invalid bv blocker chain response"))))
     (erase-buffer)
     (pcase kind
       ('triage (beads-triage--render-triage data))
       ('plan (beads-triage--render-plan data))
       ('next (beads-triage--render-next data))
+      ('blocker-chain (beads-triage--render-blocker-chain result))
       (_ (error "Unsupported Beads analysis kind: %S" kind)))
     (goto-char (min position (point-max)))))
 
@@ -245,6 +291,8 @@
     ('triage '("--robot-triage" "--brief" "--format" "json"))
     ('plan '("--robot-plan" "--format" "json"))
     ('next '("--robot-next" "--format" "json"))
+    ('blocker-chain
+     (list "--robot-blocker-chain" beads-triage-issue-id "--format" "json"))
     (_ (error "Unsupported Beads analysis kind: %S" beads-triage-kind))))
 
 (defun beads-triage--set-busy (busy)
@@ -264,28 +312,32 @@
     (beads-bv-async
      (beads-triage--args)
      (lambda (json)
+       (beads-triage-render beads-triage-kind json)
        (setq beads-triage-data json)
-       (beads-triage--set-busy nil)
-       (beads-triage-render beads-triage-kind json))
+       (beads-triage--set-busy nil))
      (lambda (error-data)
        (beads-triage--set-busy nil)
        (message "Beads analysis failed: %s" error-data))
      beads-workspace buffer)))
 
-(defun beads-triage--buffer-name (kind workspace)
-  "Return buffer name for analysis KIND in WORKSPACE."
-  (format "*Beads %s: %s*"
-          (capitalize (symbol-name kind))
-          (file-name-nondirectory (directory-file-name workspace))))
+(defun beads-triage--buffer-name (kind workspace &optional id)
+  "Return a buffer name for analysis KIND in WORKSPACE and optional issue ID."
+  (if (eq kind 'blocker-chain)
+      (format "*Beads Why blocked? %s: %s*" id (abbreviate-file-name workspace))
+    (format "*Beads %s: %s*"
+            (capitalize (symbol-name kind))
+            (file-name-nondirectory (directory-file-name workspace)))))
 
-(defun beads-triage--open (kind &optional workspace)
-  "Open analysis KIND for WORKSPACE."
+(defun beads-triage--open (kind &optional workspace id)
+  "Open analysis KIND for WORKSPACE and optional issue ID."
   (let* ((root (beads-workspace-root workspace))
-         (buffer (get-buffer-create (beads-triage--buffer-name kind root))))
+         (buffer (get-buffer-create (beads-triage--buffer-name kind root id))))
     (with-current-buffer buffer
-      (beads-triage-mode)
+      (unless (derived-mode-p 'beads-triage-mode)
+        (beads-triage-mode))
       (setq-local beads-workspace root)
       (setq-local beads-triage-kind kind)
+      (setq-local beads-triage-issue-id id)
       (beads-watch-workspace #'beads-triage-refresh)
       (beads-triage-refresh))
     (pop-to-buffer buffer)
@@ -308,6 +360,18 @@
   "Open the single top recommendation for WORKSPACE."
   (interactive)
   (beads-triage--open 'next (or workspace beads-workspace)))
+
+;;;###autoload
+(defun beads-why-blocked (id &optional workspace)
+  "Explain why issue ID is blocked in WORKSPACE.
+Interactively, use the issue at point in a list or the displayed detail issue."
+  (interactive
+   (list (cond
+          ((derived-mode-p 'beads-list-mode) (beads-list-current-id))
+          ((derived-mode-p 'beads-show-mode) beads-show-id))))
+  (unless (and (stringp id) (not (string-empty-p id)))
+    (user-error "Select an issue in a Beads list or detail buffer"))
+  (beads-triage--open 'blocker-chain workspace id))
 
 (provide 'beads-triage)
 ;;; beads-triage.el ends here

@@ -12,7 +12,7 @@ package does not edit Beads JSONL or SQLite data directly.
   subprocess failures.
 - `beads-list.el` provides tabulated issue, ready, blocked, and search views.
 - `beads-show.el` renders a navigable issue detail buffer.
-- `beads-triage.el` renders `bv` triage and planning results.
+- `beads-triage.el` renders `bv` triage, planning, and blocker chain results.
 - `beads-edit.el` implements create, update, claim, close, reopen, defer,
   comment, label, and dependency workflows.
 - `beads-transient.el` provides the discoverable command menu.
@@ -34,7 +34,8 @@ root. Read commands always request JSON:
 - `br list --json`, `br ready --json`, `br blocked --json`, `br show ID --json`,
   and `br search QUERY --json` provide issue data.
 - `bv --robot-triage --brief --format json`, `bv --robot-next --format json`,
-  and `bv --robot-plan --format json` provide analysis.
+  `bv --robot-plan --format json`, and `bv --robot-blocker-chain ID --format
+  json` provide analysis.
 
 Only `br` performs normal mutations. Successful writes refresh affected buffers.
 Destructive or state-ending actions require confirmation. Standard error

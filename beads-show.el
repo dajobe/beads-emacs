@@ -216,7 +216,7 @@
       (beads-show--insert-text-section "Notes" (beads-object-get issue 'notes))
       (beads-show--insert-relations "Depends on"
                                     (beads-object-get issue 'dependencies))
-      (beads-show--insert-relations "Unblocks"
+      (beads-show--insert-relations "Blocks"
                                     (beads-object-get issue 'dependents))
       (beads-show--insert-comments (beads-object-get issue 'comments))
       (beads-show--insert-heading "History")

@@ -31,7 +31,8 @@
    "\"acceptance_criteria\":\"Acceptance text\","
    "\"dependencies\":[{\"id\":\"bve-dep\",\"title\":\"Dependency\","
    "\"dependency_type\":\"blocks\"}],"
-   "\"dependents\":[{\"id\":\"bve-child\",\"title\":\"Child\"}],"
+   "\"dependents\":[{\"id\":\"bve-child\",\"title\":\"Child\","
+   "\"dependency_type\":\"parent-child\"}],"
    "\"comments\":[{\"author\":\"alice\","
    "\"created_at\":\"2026-08-11\",\"text\":\"Looks good\"}],"
    "\"created_at\":\"2026-08-10\",\"updated_at\":\"2026-08-11\"}]" )
@@ -75,7 +76,8 @@
       (dolist (fragment '("Main issue" "Status: in_progress" "Priority: P1"
                           "Labels: emacs, ui" "Description text"
                           "Acceptance text" "Depends on" "bve-dep  Dependency"
-                          "[blocks]" "Unblocks" "bve-child  Child" "Comments"
+                          "[blocks]" "\nBlocks\n" "bve-child  Child  [parent-child]"
+                          "Comments"
                           "alice  2026-08-11" "Looks good" "History"))
         (should (string-match-p (regexp-quote fragment) text))))
     (goto-char (point-min))
@@ -86,10 +88,11 @@
     (search-forward "alice")
     (should (eq (get-text-property (1- (point)) 'face) 'beads-muted-face))
     (goto-char (point-min))
-    (search-forward "bve-dep")
-    (let ((button (button-at (1- (point)))))
-      (should button)
-      (should (equal (button-get button 'beads-issue-id) "bve-dep")))))
+    (dolist (id '("bve-dep" "bve-child"))
+      (search-forward id)
+      (let ((button (button-at (1- (point)))))
+        (should button)
+        (should (equal (button-get button 'beads-issue-id) id))))))
 
 (ert-deftest beads-show-comments-accept-installed-content-and-body-fields ()
   (with-temp-buffer

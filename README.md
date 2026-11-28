@@ -91,6 +91,7 @@ to spot without requiring rigid, wide columns.
 | `M-x beads-list-label`       | Filter issues by label                     |
 | `M-x beads-list-search`      | Search issues in the current workspace     |
 | `M-x beads-show`             | Open an issue by ID                        |
+| `M-x beads-why-blocked`      | Explain the current issue's blockers       |
 | `M-x beads-triage`           | Show graph-aware triage recommendations    |
 | `M-x beads-next`             | Show the single top recommendation         |
 | `M-x beads-plan`             | Show parallel dependency-aware work tracks |
@@ -102,6 +103,10 @@ The shorter `beads-ready`, `beads-blocked`, `beads-in-progress`, and
 commands. `beads-transient` is an alias for `beads-menu`. The `?` popup adapts
 to list, issue-detail, and analysis buffers so its current-buffer section
 documents the bindings that work there.
+
+From an issue list row or an issue detail buffer, use `? w` (**Why blocked?**)
+to follow unresolved dependencies. The root blockers section identifies work
+that is ready and work already in progress.
 
 List and detail buffers display their available bindings through `C-h m`. Common
 navigation follows normal Emacs conventions: `RET` visits the issue at point,

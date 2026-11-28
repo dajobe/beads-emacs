@@ -35,6 +35,7 @@
                            ("/" "Search" beads-list-search)
                            ("s" "Show issue" beads-show)]
                           ["Analyze"
+                           ("w" "Why blocked?" beads-why-blocked)
                            ("t" "Triage" beads-triage)
                            ("n" "Next recommendation" beads-next)
                            ("p" "Plan" beads-plan)
@@ -79,6 +80,7 @@
                            ("/" "Search" beads-list-search)
                            ("s" "Show issue" beads-show)]
                           ["Analyze"
+                           ("w" "Why blocked?" beads-why-blocked)
                            ("t" "Triage" beads-triage)
                            ("n" "Next recommendation" beads-next)
                            ("p" "Plan" beads-plan)

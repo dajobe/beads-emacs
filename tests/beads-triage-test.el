@@ -7,6 +7,29 @@
 (require 'beads-triage)
 (require 'beads-transient)
 
+(ert-deftest beads-why-blocked-uses-list-selection-or-detail-issue ()
+  (dolist (menu '(beads-list-menu beads-show-menu))
+    (should (beads-test-transient-key-invokes-command-p
+             menu "w" 'beads-why-blocked)))
+  (with-temp-buffer
+    (let (opened)
+      (cl-letf (((symbol-function 'beads-triage--open)
+                 (lambda (kind _workspace id)
+                   (push (list kind id beads-workspace) opened))))
+        (beads-list-mode)
+        (setq-local beads-workspace "/tmp/list-workspace/")
+        (should-error (call-interactively #'beads-why-blocked) :type 'user-error)
+        (let ((inhibit-read-only t))
+          (insert (propertize "Issue row" 'tabulated-list-id "bve-row")))
+        (goto-char (point-min))
+        (call-interactively #'beads-why-blocked)
+        (beads-show-mode)
+        (setq-local beads-workspace "/tmp/detail-workspace/"
+                    beads-show-id "bve-detail")
+        (call-interactively #'beads-why-blocked))
+      (should (equal opened '((blocker-chain "bve-detail" "/tmp/detail-workspace/")
+                              (blocker-chain "bve-row" "/tmp/list-workspace/")))))))
+
 (ert-deftest beads-triage-direct-bindings-are-documented-in-command-menu ()
   (dolist (binding '(("g" . beads-triage-refresh)
                      ("t" . beads-triage)
@@ -55,8 +78,67 @@
     (setq beads-triage-kind 'next)
     (should (equal (beads-triage--args)
                    '("--robot-next" "--format" "json")))
+    (setq beads-triage-kind 'blocker-chain
+          beads-triage-issue-id "bve-target")
+    (should (equal (beads-triage--args)
+                   '("--robot-blocker-chain" "bve-target" "--format" "json")))
     (setq beads-triage-kind 'unsupported)
     (should-error (beads-triage--args))))
+
+(ert-deftest beads-why-blocked-renders-root-status-and-linked-chain ()
+  (with-temp-buffer
+    (beads-triage-mode)
+    (setq-local beads-workspace "/tmp/blocker-workspace/")
+    (beads-triage-render
+     'blocker-chain
+     (beads-test-json
+      (concat
+       "{\"result\":{\"target_id\":\"bve-target\",\"target_title\":\"Target\","
+       "\"is_blocked\":true,\"has_cycle\":false,\"root_blockers\":["
+       "{\"id\":\"bve-ready\",\"status\":\"open\",\"actionable\":true},"
+       "{\"id\":\"bve-started\",\"status\":\"in_progress\",\"actionable\":true},"
+       "{\"id\":\"bve-idle\",\"status\":\"open\",\"actionable\":false}],"
+       "\"chain\":[{\"id\":\"bve-target\",\"depth\":0},"
+       "{\"id\":\"bve-direct\",\"title\":\"Direct blocker\",\"depth\":1},"
+       "{\"id\":\"bve-ready\",\"depth\":2},{\"id\":\"bve-started\",\"depth\":1},"
+       "{\"id\":\"bve-idle\",\"depth\":1}]}}")))
+    (let ((text (buffer-string)))
+      (dolist (fragment '("bve-target  Target" "Root blockers" "bve-ready  [Ready]"
+                          "bve-started  [In progress]" "bve-idle  [Open]"
+                          "Unresolved blocker chain" "bve-ready  [depth 2]"))
+        (should (string-match-p (regexp-quote fragment) text)))
+      (should-not (string-match-p "Dependency cycle" text))
+      (should (= (how-many "bve-target" (point-min) (point-max)) 1)))
+    (goto-char (point-min))
+    (search-forward "bve-direct  Direct blocker")
+    (let (opened)
+      (cl-letf (((symbol-function 'beads-show)
+                 (lambda (id workspace) (setq opened (list id workspace)))))
+        (button-activate (button-at (1- (point)))))
+      (should (equal opened '("bve-direct" "/tmp/blocker-workspace/"))))))
+
+(ert-deftest beads-why-blocked-empty-chain-makes-no-readiness-claim ()
+  (with-temp-buffer
+    (beads-triage-mode)
+    (beads-triage-render
+     'blocker-chain
+     (beads-test-json
+      (concat
+       "{\"result\":{\"target_id\":\"bve-target\",\"is_blocked\":false,"
+       "\"root_blockers\":[],\"chain\":[{\"id\":\"bve-target\",\"depth\":0,"
+       "\"is_root\":true,\"actionable\":true}]}}")))
+    (let ((text (buffer-string)))
+      (should (string-match-p "No unresolved dependency blockers found" text))
+      (should-not (string-match-p "Ready\\|Root blockers" text))
+      (should-error (beads-triage-render 'blocker-chain nil) :type 'beads-json-error)
+      (should (equal text (buffer-string))))))
+
+(ert-deftest beads-why-blocked-buffer-name-includes-workspace-and-issue ()
+  (let ((name (beads-triage--buffer-name 'blocker-chain "/tmp/a/work/" "bve-target")))
+    (should-not (equal name (beads-triage--buffer-name
+                             'blocker-chain "/tmp/b/work/" "bve-target")))
+    (should-not (equal name (beads-triage--buffer-name
+                             'blocker-chain "/tmp/a/work/" "bve-other")))))
 
 (ert-deftest beads-triage-renders-top-level-brief-envelope ()
   (with-temp-buffer

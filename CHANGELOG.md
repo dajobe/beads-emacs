@@ -8,6 +8,19 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-11-27
+
+### Added
+
+- Added **Why blocked?** to the issue list and detail menus. The analysis view
+  links to unresolved blockers and distinguishes ready root blockers from work
+  already in progress.
+
+### Changed
+
+- Renamed the issue detail section for dependents from **Unblocks** to
+  **Blocks**.
+
 ## [0.1.4] - 2026-09-07
 
 ### Added
