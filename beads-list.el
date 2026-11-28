@@ -355,7 +355,7 @@ overwriting the final visible character."
     (_ 3)))
 
 (defun beads-list--sort-priority (a b)
-  "Return non-nil when entry A sorts before entry B.
+  "Return non-nil if entry A should precede entry B.
 
 Entries order by ascending priority number and, within a priority, by
 status activity so in-progress work appears above open work."

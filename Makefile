@@ -10,7 +10,7 @@ EL_FILES := $(sort $(wildcard beads*.el))
 ELC_FILES := $(EL_FILES:.el=.elc)
 TEST_FILES := $(sort $(wildcard tests/*.el))
 PACKAGE_FILE ?= beads.el
-PACKAGE_USER_DIR ?= $(CURDIR)/.packages
+export PACKAGE_USER_DIR ?= $(CURDIR)/.packages
 PREFIX ?= $(HOME)/.emacs.d
 INSTALL_DIR ?= $(PREFIX)/site-lisp/beads
 GIT_HOOKS_DIR := $(shell git rev-parse --git-path hooks 2>/dev/null)
@@ -45,22 +45,15 @@ checkdoc: check-emacs
 		$(foreach file,$(EL_FILES),--eval '(checkdoc-file "$(file)")')
 
 lint: check-emacs
-	@if $(EMACS) --batch -Q \
-		--eval '(progn (setq package-user-dir "$(PACKAGE_USER_DIR)") \
-			(require (quote package)) (package-initialize) \
-			(kill-emacs (if (locate-library "package-lint") 0 1)))'; then \
-		$(EMACS) --batch -Q -L . \
-			--eval '(progn (setq package-user-dir "$(PACKAGE_USER_DIR)") \
-				(require (quote package)) (package-initialize))' \
-			-l package-lint \
-			-f package-lint-batch-and-exit $(PACKAGE_FILE); \
-	else \
-		printf '%s\n' 'package-lint is not installed; skipping optional lint.'; \
-	fi
+	$(EMACS) --batch -Q -L . \
+		--eval '(setq package-user-dir (getenv "PACKAGE_USER_DIR"))' \
+		-l package -f package-initialize \
+		--eval '(unless (locate-library "package-lint") (princ "package-lint is not installed; skipping optional lint.\n") (kill-emacs 0))' \
+		-l package-lint -f package-lint-batch-and-exit "$(PACKAGE_FILE)"
 
 install-dev-dependencies: check-emacs
 	$(EMACS) --batch -Q \
-		--eval '(setq package-user-dir "$(PACKAGE_USER_DIR)")' \
+		--eval '(setq package-user-dir (getenv "PACKAGE_USER_DIR"))' \
 		--eval '(require (quote package))' \
 		--eval '(add-to-list (quote package-archives) (quote ("melpa" . "https://melpa.org/packages/")) t)' \
 		--eval '(package-initialize)' \
