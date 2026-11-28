@@ -252,7 +252,7 @@
       (insert "No unresolved dependency blockers found.\n")
     (when (eq (beads-object-get result 'has_cycle) t)
       (insert "Dependency cycle detected.\n\n"))
-    (when-let ((roots (beads-object-get result 'root_blockers)))
+    (when-let* ((roots (beads-object-get result 'root_blockers)))
       (beads-triage--heading "Root blockers" 2)
       (dolist (root roots)
         (insert "  • ")

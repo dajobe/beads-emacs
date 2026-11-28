@@ -28,7 +28,7 @@ check-emacs:
 
 build: check-emacs
 	$(EMACS) --batch -Q -L . \
-		--eval "(setq byte-compile-error-on-warn t)" \
+		--eval "(setq load-prefer-newer t byte-compile-error-on-warn t)" \
 		-f batch-byte-compile $(EL_FILES)
 
 test: build
