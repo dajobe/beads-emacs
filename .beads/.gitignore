@@ -1,62 +1,30 @@
 # Generated from a shared template; do not edit by hand.
 
-# Database
-*.db
-*.db-journal
-*.db-shm
-# -wal plus fsqlite 0.2+'s -wal-cert / -wal-cert-head durability sidecars
-*.db-wal*
-# fsqlite multi-process namespace sidecars (-fsqlite-ns-gate / -fsqlite-ns-use),
-# including the `.<db>.schema-migration-<run>.vacuum-*` copies left by
-# `br doctor migrate-schema` (#427)
-*-fsqlite-ns-gate
-*-fsqlite-ns-use
-*.vacuum-wal-cert*
-# fsqlite 0.3.6+ engine-upgrade bookkeeping written beside the database
-*.fsqlite-migration-state
+# Broad globs rather than one rule per artifact, so new br, fsqlite and bv
+# sidecars are covered without edits. Do not switch to a `*` plus `!file`
+# allowlist: negations override fork protection in .git/info/exclude, and bv
+# writes data files here (sprints.jsonl, feedback.json, ...) that are meant to
+# be committed.
 
-# Lock files
-.write.lock
-.write-waiters.lock/
+# SQLite database plus every sidecar fsqlite and br doctor write beside it
+*.db*
+
+# br locks, history, recovery and WAL-index quarantine (.br_history/,
+# .br_recovery/, .br-wal-index-*/, .br-db-*.lock, ...)
 *.lock
+.br*
 
-# Temporary
-last-touched
+# Transient sync, merge and daemon state
 *.tmp
-
-# Local history backups
-.br_history/
-
-# DB-family recovery artifacts (truncated WAL/SHM, quarantined sidecars)
-# — same lifecycle as .br_history/, written by recovery paths and
-# `br doctor --repair`. Recovery artifacts live under their own directory
-# rather than relying on the database globs above (#271).
-.br_recovery/
-# Quarantined WAL shared indexes from poisoned-index recovery (#507); the
-# upstream template does not list these yet.
-.br-wal-index-*/
-
-# Sync state (local-only, per-machine)
-.sync.lock
-sync_base.jsonl
-
-# Merge artifacts (temporary files from 3-way merge)
-beads.base.jsonl
-beads.base.meta.json
-beads.left.jsonl
-beads.left.meta.json
-beads.right.jsonl
-beads.right.meta.json
-
-# Daemon runtime files
-daemon.lock
-daemon.log
-daemon.pid
-bd.sock
-sync-state.json
-
-# Worktree redirect file
+last-touched
 redirect
+sync_base.jsonl
+sync-state.json
+beads.base.*
+beads.left.*
+beads.right.*
+daemon.*
+bd.sock
 
-# bv (beads viewer) lock file
-.bv.lock
+# bv per-user tree view expand/collapse state
+tree-state.json
