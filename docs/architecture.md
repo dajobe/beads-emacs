@@ -65,8 +65,10 @@ repositories never share stale data.
 
 `M-x beads` opens the list of open issues. It derives from
 `tabulated-list-mode`, preserves the selected issue across refreshes, and shows
-priority, status, type, ID, title, and assignee. Ready, blocked, all, and search
-views use the same renderer.
+type, priority, optional quick-win star from `bv`, compact status, ID, title,
+and creation age. Ready, blocked, all, and search views use the same renderer,
+with the ready view combining `br ready` and unblocked in-progress issues to
+match `bv`'s ready filter.
 
 `RET` opens an issue detail buffer derived from `special-mode`. Dependencies and
 issue identifiers are buttons. Analysis commands use read-only `special-mode`

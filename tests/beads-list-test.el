@@ -398,6 +398,237 @@
       (should (equal captured
                      '(("list" "--all" "--json") "/tmp/project/"))))))
 
+(ert-deftest beads-list-merge-ready-issues-handles-elapsed-and-future-deferrals ()
+  (let* ((now (date-to-time "2026-08-12T12:00:00Z"))
+         (ready
+          (beads-test-json
+           "[{\"id\":\"bve-open\",\"status\":\"open\",\"priority\":1}]"))
+         (progress
+          (beads-test-json
+           (concat
+            "["
+            "{\"id\":\"bve-open\",\"status\":\"in_progress\",\"priority\":1},"
+            "{\"id\":\"bve-prog\",\"status\":\"in_progress\",\"priority\":1,\"dependency_count\":0},"
+            "{\"id\":\"bve-elapsed\",\"status\":\"in_progress\",\"priority\":2,\"defer_until\":\"2026-08-12T11:00:00Z\"},"
+            "{\"id\":\"bve-future\",\"status\":\"in_progress\",\"priority\":0,\"defer_until\":\"2026-08-12T13:00:00Z\"},"
+            "{\"id\":\"bve-blocked\",\"status\":\"in_progress\",\"priority\":0},"
+            "{\"id\":\"bve-blocked-count\",\"status\":\"in_progress\",\"priority\":0,\"blocked_by_count\":1},"
+            "{\"id\":\"bve-pinned\",\"status\":\"in_progress\",\"priority\":0,\"pinned\":true},"
+            "{\"id\":\"bve-ephemeral\",\"status\":\"in_progress\",\"priority\":0,\"ephemeral\":true},"
+            "{\"id\":\"bve-template\",\"status\":\"in_progress\",\"priority\":0,\"is_template\":true}"
+            "]")))
+         (merged (beads-list--merge-ready-issues
+                  ready progress '("bve-blocked") now))
+         (ids (mapcar (lambda (issue) (beads-object-get issue 'id)) merged)))
+    (should (equal ids '("bve-open" "bve-prog" "bve-elapsed")))))
+
+(ert-deftest beads-list-ready-refresh-includes-unblocked-in-progress-issues ()
+  (beads-test-with-workspace
+   (with-temp-buffer
+     (beads-list-mode)
+     (setq-local beads-workspace (file-name-as-directory (file-truename root)))
+     (setq beads-list-kind 'ready)
+     (let (br-calls bv-calls)
+       (cl-letf (((symbol-function 'beads-br-async)
+                  (lambda (arguments callback _error _workspace _buffer)
+                    (push arguments br-calls)
+                    (pcase arguments
+                      ('("ready" "--json")
+                       (funcall callback
+                                (beads-test-json
+                                 "[{\"id\":\"bve-open\",\"title\":\"Open task\",\"priority\":1,\"status\":\"open\",\"issue_type\":\"task\"}]")))
+                      ('("list" "--status" "in_progress" "--json")
+                       (funcall callback
+                                (beads-test-json
+                                 "{\"issues\":[{\"id\":\"bve-prog\",\"title\":\"Active task\",\"priority\":1,\"status\":\"in_progress\",\"issue_type\":\"task\",\"dependency_count\":0}]}")))
+                      (_ (error "Unexpected br arguments: %S" arguments)))))
+                 ((symbol-function 'beads-bv-async)
+                  (lambda (arguments callback _error _workspace _buffer)
+                    (push arguments bv-calls)
+                    (funcall callback (beads-test-json "{}")))))
+         (beads-list-refresh))
+       (should (equal (nreverse br-calls)
+                      '(("ready" "--json")
+                        ("list" "--status" "in_progress" "--json"))))
+       (should (equal bv-calls '(("--robot-triage" "--brief" "--format" "json"))))
+       (should (= (length beads-list-issues) 2))
+       (should-not beads-list--busy)
+       (goto-char (point-min))
+       (should (equal (tabulated-list-get-id) "bve-prog"))
+       (forward-line 1)
+       (should (equal (tabulated-list-get-id) "bve-open"))))))
+
+(ert-deftest beads-list-ready-refresh-excludes-blocked-in-progress-issues ()
+  (beads-test-with-workspace
+   (with-temp-buffer
+     (beads-list-mode)
+     (setq-local beads-workspace (file-name-as-directory (file-truename root)))
+     (setq beads-list-kind 'ready)
+     (let (br-calls)
+       (cl-letf (((symbol-function 'beads-br-async)
+                  (lambda (arguments callback _error _workspace _buffer)
+                    (push arguments br-calls)
+                    (pcase arguments
+                      ('("ready" "--json")
+                       (funcall callback
+                                (beads-test-json
+                                 "[{\"id\":\"bve-open\",\"title\":\"Open task\",\"priority\":2,\"status\":\"open\",\"issue_type\":\"task\"}]")))
+                      ('("list" "--status" "in_progress" "--json")
+                       (funcall callback
+                                (beads-test-json
+                                 (concat
+                                  "{\"issues\":["
+                                  "{\"id\":\"bve-prog-ok\",\"title\":\"Unblocked work\",\"priority\":1,\"status\":\"in_progress\",\"issue_type\":\"task\",\"dependency_count\":1},"
+                                  "{\"id\":\"bve-prog-blkd\",\"title\":\"Blocked work\",\"priority\":0,\"status\":\"in_progress\",\"issue_type\":\"task\",\"dependency_count\":2}"
+                                  "]}"))))
+                      ('("blocked" "--limit" "0" "--json")
+                       (funcall callback
+                                (beads-test-json
+                                 "{\"issues\":[{\"id\":\"bve-prog-blkd\",\"status\":\"in_progress\",\"blocked_by_count\":1}]}")))
+                      (_ (error "Unexpected br arguments: %S" arguments)))))
+                 ((symbol-function 'beads-bv-async)
+                  (lambda (_arguments callback _error _workspace _buffer)
+                    (funcall callback (beads-test-json "{}")))))
+         (beads-list-refresh))
+       (should (equal (nreverse br-calls)
+                      '(("ready" "--json")
+                        ("list" "--status" "in_progress" "--json")
+                        ("blocked" "--limit" "0" "--json"))))
+       (should (equal (mapcar (lambda (issue) (beads-object-get issue 'id))
+                              beads-list-issues)
+                      '("bve-open" "bve-prog-ok")))))))
+
+(ert-deftest beads-list-quick-win-star-renders-between-priority-and-status ()
+  (with-temp-buffer
+    (beads-list-mode)
+    (setq beads-list--quick-wins
+          (beads-list--extract-quick-wins
+           (beads-test-json
+            (concat
+             "{\"quick_wins\":["
+             "{\"id\":\"bve-win\",\"reason\":\"High impact\"},"
+             "{\"id\":\"bve-bare\"},"
+             "{\"id\":\"bve-prog\",\"reason\":\"Ignored on non-open\"}"
+             "]}"))))
+    (let ((open-win
+           (vector "📋" (propertize "P1" 'face 'beads-priority-1-face)
+                   (propertize "OPEN" 'face 'beads-status-open-face)
+                   "bve-win" "Quick win title" "2h ago"))
+          (open-bare
+           (vector "📋" "P2" "OPEN" "bve-bare" "Bare win" "1d ago"))
+          (open-normal
+           (vector "📋" "P2" "OPEN" "bve-norm" "Regular issue" "1d ago"))
+          (prog-row
+           (vector "📋" "P1" "PROG" "bve-prog" "In progress" "1h ago")))
+      (cl-letf (((symbol-function 'beads-list--display-width) (lambda () 70)))
+        (beads-list--print-entry "bve-win" open-win)
+        (beads-list--print-entry "bve-bare" open-bare)
+        (beads-list--print-entry "bve-norm" open-normal)
+        (beads-list--print-entry "bve-prog" prog-row)))
+    (let ((text (buffer-string)))
+      (should (string-match-p "📋 P1 ⭐ OPEN bve-win Quick win title" text))
+      (should (string-match-p "📋 P2 ⭐ OPEN bve-bare Bare win" text))
+      (should (string-match-p "📋 P2 OPEN bve-norm Regular issue" text))
+      (should (string-match-p "📋 P1 PROG bve-prog In progress" text))
+      (should-not (string-match-p "P1 ⭐ PROG" text)))
+    (goto-char (point-min))
+    (search-forward "⭐")
+    (should (eq (get-text-property (1- (point)) 'face) 'beads-quick-win-face))
+    (should (equal (get-text-property (1- (point)) 'help-echo)
+                   "Quick win: High impact"))
+    (search-forward "⭐")
+    (should (equal (get-text-property (1- (point)) 'help-echo) "Quick win"))))
+
+(ert-deftest beads-list-quick-win-star-fits-narrow-window ()
+  (with-temp-buffer
+    (beads-list-mode)
+    (setq beads-list--quick-wins
+          (beads-list--extract-quick-wins
+           (beads-test-json "{\"triage\":{\"quick_wins\":[{\"id\":\"bve-win\"}]}}")))
+    (let ((columns
+           (vector "✨" "P1" "OPEN" "bve-win"
+                   "A title that must be truncated for width" "5d ago")))
+      (cl-letf (((symbol-function 'beads-list--display-width) (lambda () 40)))
+        (beads-list--print-entry "bve-win" columns))
+      (should (string-match-p "✨ P1 ⭐ OPEN" (buffer-string)))
+      (should (string-match-p "5d ago" (buffer-string)))
+      (goto-char (point-min))
+      (should (<= (string-width
+                   (buffer-substring (line-beginning-position)
+                                     (line-end-position)))
+                  39)))))
+
+(ert-deftest beads-list-refresh-fetches-quick-wins-and-degrades-gracefully ()
+  (beads-test-with-workspace
+   (with-temp-buffer
+     (beads-list-mode)
+     (setq-local beads-workspace (file-name-as-directory (file-truename root)))
+     (setq beads-list-kind 'open)
+     (let (bv-calls)
+       (cl-letf (((symbol-function 'beads-br-async)
+                  (lambda (_arguments callback _error _workspace _buffer)
+                    (funcall callback
+                             (beads-test-json
+                              (concat
+                               "{\"issues\":["
+                               "{\"id\":\"bve-1\",\"title\":\"One\",\"priority\":1,\"status\":\"open\",\"issue_type\":\"task\"},"
+                               "{\"id\":\"bve-2\",\"title\":\"Two\",\"priority\":2,\"status\":\"open\",\"issue_type\":\"task\"}"
+                               "]}")))))
+                 ((symbol-function 'beads-bv-async)
+                  (lambda (arguments callback _error _workspace _buffer)
+                    (push arguments bv-calls)
+                    (funcall callback
+                             (beads-test-json
+                              "{\"quick_wins\":[{\"id\":\"bve-1\",\"reason\":\"Unblocks 2\"}]}")))))
+         (beads-list-refresh))
+       (should (equal bv-calls '(("--robot-triage" "--brief" "--format" "json"))))
+       (should (string-match-p "P1 ⭐ OPEN bve-1" (buffer-string)))
+       (should (string-match-p "P2 OPEN bve-2" (buffer-string)))
+       ;; Stale quick-win responses from older generations are ignored.
+       (beads-list--quick-wins-success
+        (current-buffer) (1- beads-list--refresh-generation)
+        (beads-test-json "{\"quick_wins\":[{\"id\":\"bve-2\"}]}"))
+       (should (string-match-p "P1 ⭐ OPEN bve-1" (buffer-string)))
+       (should-not (string-match-p "P2 ⭐ OPEN bve-2" (buffer-string)))
+       ;; Missing or failing bv does not break list refreshes.
+       (cl-letf (((symbol-function 'beads-br-async)
+                  (lambda (_arguments callback _error _workspace _buffer)
+                    (funcall callback
+                             (beads-test-json
+                              "{\"issues\":[{\"id\":\"bve-1\",\"title\":\"One\",\"priority\":1,\"status\":\"open\",\"issue_type\":\"task\"}]}"))))
+                 ((symbol-function 'beads-bv-async)
+                  (lambda (&rest _ignored)
+                    (signal 'beads-command-error '((:stderr "bv missing"))))))
+         (beads-list-refresh)
+         (should (= (length beads-list-issues) 1))
+         (should-not beads-list--busy))))))
+
+(ert-deftest beads-list-refresh-skips-quick-wins-for-closed-blocked-and-in-progress ()
+  (beads-test-with-workspace
+   (dolist (kind '(closed blocked in-progress))
+     (with-temp-buffer
+       (beads-list-mode)
+       (setq-local beads-workspace (file-name-as-directory (file-truename root)))
+       (setq beads-list-kind kind
+             beads-list--quick-wins (make-hash-table :test #'equal))
+       (puthash "bve-1" "stale" beads-list--quick-wins)
+       (let ((bv-called nil))
+         (cl-letf (((symbol-function 'beads-br-async)
+                    (lambda (_arguments callback _error _workspace _buffer)
+                      (funcall callback
+                               (beads-test-json
+                                (format "{\"issues\":[{\"id\":\"bve-1\",\"title\":\"One\",\"priority\":1,\"status\":\"%s\",\"issue_type\":\"task\"}]}"
+                                        (pcase kind
+                                          ('closed "closed")
+                                          ('blocked "open")
+                                          ('in-progress "in_progress")))))))
+                   ((symbol-function 'beads-bv-async)
+                    (lambda (&rest _ignored)
+                      (setq bv-called t))))
+           (beads-list-refresh))
+         (should-not bv-called)
+         (should-not beads-list--quick-wins))))))
+
 (provide 'beads-list-test)
 
 ;;; beads-list-test.el ends here

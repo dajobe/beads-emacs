@@ -73,9 +73,10 @@ results. Issue details use one reusable buffer, replacing its contents when a
 different issue is opened. Visible Beads buffers also watch the workspace JSONL
 export and automatically refresh after debounced external changes.
 
-Issue rows prioritize the type icon, priority, compact state, ID, and title.
-Their creation age stays aligned at the right edge so recent work remains easy
-to spot without requiring rigid, wide columns.
+Issue rows prioritize the type icon, priority, compact state, ID, and title,
+marking quick wins reported by `bv` with a `⭐` indicator between priority and
+status. Their creation age stays aligned at the right edge so recent work
+remains easy to spot without requiring rigid, wide columns.
 
 ## Main commands
 
@@ -118,8 +119,11 @@ searches in place. The popup and direct list bindings use the same `O`, `i`,
 `X`, and `c` shortcuts.
 
 The Open view matches the `bv` viewer's open filter: it shows every non-closed
-issue, including in-progress, blocked, and deferred work. Within the same
-priority, rows sort by activity so in-progress issues appear above open ones.
+issue, including in-progress, blocked, and deferred work. The Ready view (`r`)
+matches `bv`'s ready filter by showing unblocked in-progress issues alongside
+ready open issues. Within the same priority, rows sort by activity so
+in-progress issues appear above open ones, and quick wins from `bv` display a
+`⭐` indicator between priority and status.
 
 ## Customization
 

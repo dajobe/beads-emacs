@@ -12,6 +12,7 @@
 (require 'cl-lib)
 (require 'easymenu)
 (require 'parse-time)
+(require 'seq)
 (require 'tabulated-list)
 (require 'subr-x)
 (require 'beads-core)
@@ -73,6 +74,13 @@
 (defface beads-muted-face
   '((t :inherit shadow))
   "Face for secondary Beads information."
+  :group 'beads-ui)
+
+(defface beads-quick-win-face
+  '((((background light)) :foreground "#9A6700" :weight bold)
+    (((background dark)) :foreground "#FFD700" :weight bold)
+    (t :inherit warning :weight bold))
+  "Face for quick-win indicators."
   :group 'beads-ui)
 
 (declare-function beads-show "beads-show" (id &optional workspace))
@@ -151,6 +159,9 @@
 
 (defvar-local beads-list--displayed-width nil
   "Window width used for the most recent responsive row rendering.")
+
+(defvar-local beads-list--quick-wins nil
+  "Hash table mapping quick-win issue IDs to reasons, or nil.")
 
 (defun beads-list--object-get (object key &optional default)
   "Return KEY from OBJECT, or DEFAULT.
@@ -297,6 +308,18 @@ overwriting the final visible character."
       ""
     (truncate-string-to-width text width nil nil "…")))
 
+(defun beads-list--quick-win-indicator (id)
+  "Return a formatted quick-win star for issue ID, or nil."
+  (when (hash-table-p beads-list--quick-wins)
+    (let ((reason (gethash id beads-list--quick-wins :missing)))
+      (unless (eq reason :missing)
+        (propertize "⭐"
+                    'face 'beads-quick-win-face
+                    'help-echo (if (and (stringp reason)
+                                        (not (string-empty-p reason)))
+                                   (format "Quick win: %s" reason)
+                                 "Quick win"))))))
+
 (defun beads-list--print-entry (id columns)
   "Insert responsive list entry ID described by COLUMNS."
   (let* ((inhibit-read-only t)
@@ -307,9 +330,14 @@ overwriting the final visible character."
          (issue-id (aref columns 3))
          (title (aref columns 4))
          (age (aref columns 5))
+         (quick-win (and (equal (substring-no-properties status) "OPEN")
+                         (beads-list--quick-win-indicator id)))
          (age-width 8)
          (width (beads-list--content-width))
-         (fixed-prefix (concat "  " icon " " priority " " status " "))
+         (fixed-prefix
+          (concat "  " icon " " priority " "
+                  (if quick-win (concat quick-win " ") "")
+                  status " "))
          (minimum-title-width 8)
          (id-budget (max 0 (- width (string-width fixed-prefix)
                               age-width minimum-title-width 2)))
@@ -457,17 +485,21 @@ status activity so in-progress work appears above open work."
                 (forward-line 1)))
       (goto-char (point-min)))))
 
+(defun beads-list--install-issues (issues)
+  "Install normalized ISSUES into the current list buffer and redraw."
+  (setq beads-list-issues issues)
+  (beads-list--set-busy nil)
+  (setq beads-list--displayed-width (beads-list--display-width))
+  (tabulated-list-print t)
+  (beads-list--restore-selection beads-list--selected-id)
+  (setq header-line-format (beads-list--header-line)))
+
 (defun beads-list--success (buffer generation json)
   "Install JSON in BUFFER if GENERATION is current."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (when (= generation beads-list--refresh-generation)
-        (setq beads-list-issues (beads-json-issues json))
-        (beads-list--set-busy nil)
-        (setq beads-list--displayed-width (beads-list--display-width))
-        (tabulated-list-print t)
-        (beads-list--restore-selection beads-list--selected-id)
-        (setq header-line-format (beads-list--header-line))))))
+        (beads-list--install-issues (beads-json-issues json))))))
 
 (defun beads-list--failure (buffer generation error-data)
   "Report ERROR-DATA for BUFFER if GENERATION is current."
@@ -476,6 +508,197 @@ status activity so in-progress work appears above open work."
       (when (= generation beads-list--refresh-generation)
         (beads-list--set-busy nil)
         (message "Beads refresh failed: %s" error-data)))))
+
+(defun beads-list--quick-wins-args ()
+  "Return the `bv' arguments used to fetch quick-win indicators."
+  '("--robot-triage" "--brief" "--format" "json"))
+
+(defun beads-list--extract-quick-wins (data)
+  "Return a hash table mapping quick-win issue IDs to reasons from DATA."
+  (let* ((triage (or (beads-object-get data 'triage) data))
+         (items (beads-object-get triage 'quick_wins))
+         (table (make-hash-table :test #'equal)))
+    (dolist (item items)
+      (let ((id (beads-list--string (beads-object-get item 'id)))
+            (reason (beads-list--string (beads-object-get item 'reason))))
+        (unless (string-empty-p id)
+          (puthash id reason table))))
+    (and (> (hash-table-count table) 0) table)))
+
+(defun beads-list--quick-wins-equal-p (a b)
+  "Return non-nil when quick-win tables A and B have identical entries."
+  (cond
+   ((eq a b) t)
+   ((or (null a) (null b)) nil)
+   ((/= (hash-table-count a) (hash-table-count b)) nil)
+   (t
+    (catch 'diff
+      (maphash (lambda (key value)
+                 (unless (equal (gethash key b :missing) value)
+                   (throw 'diff nil)))
+               a)
+      t))))
+
+(defun beads-list--should-fetch-quick-wins-p ()
+  "Return non-nil when the current list buffer can display quick-win stars."
+  (and (not (memq beads-list-kind '(closed blocked in-progress)))
+       (seq-some (lambda (issue)
+                   (equal (beads-list--string
+                           (beads-list--object-get issue 'status))
+                          "open"))
+                 beads-list-issues)))
+
+(defun beads-list--quick-wins-success (buffer generation json)
+  "Install quick-win indicators from JSON in BUFFER if GENERATION is current."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (= generation beads-list--refresh-generation)
+        (let ((quick-wins (beads-list--extract-quick-wins json)))
+          (unless (beads-list--quick-wins-equal-p quick-wins
+                                                  beads-list--quick-wins)
+            (setq beads-list--quick-wins quick-wins)
+            (let ((selected (tabulated-list-get-id)))
+              (tabulated-list-print t)
+              (beads-list--restore-selection selected))))))))
+
+(defun beads-list--refresh-quick-wins (buffer generation)
+  "Refresh quick-win indicators for BUFFER if GENERATION is current."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (= generation beads-list--refresh-generation)
+        (if (beads-list--should-fetch-quick-wins-p)
+            (condition-case nil
+                (beads-bv-async
+                 (beads-list--quick-wins-args)
+                 (lambda (json)
+                   (beads-list--quick-wins-success buffer generation json))
+                 #'ignore
+                 beads-workspace buffer)
+              ((beads-command-error file-missing user-error) nil))
+          (setq beads-list--quick-wins nil))))))
+
+(defun beads-list--deferred-p (issue &optional now)
+  "Return non-nil when ISSUE has a future `defer_until' timestamp after NOW."
+  (let ((defer-until (beads-list--object-get issue 'defer_until)))
+    (and (stringp defer-until)
+         (not (string-empty-p defer-until))
+         (condition-case nil
+             (time-less-p (or now (current-time))
+                          (parse-iso8601-time-string defer-until))
+           (error nil)))))
+
+(defun beads-list--ready-in-progress-p (issue &optional now)
+  "Return non-nil when in-progress ISSUE is eligible for the ready view at NOW."
+  (let ((blocked-count
+         (string-to-number
+          (beads-list--string
+           (beads-list--object-get issue 'blocked_by_count 0)))))
+    (and (equal (beads-list--string (beads-list--object-get issue 'status))
+                "in_progress")
+         (<= blocked-count 0)
+         (not (eq (beads-list--object-get issue 'ephemeral) t))
+         (not (eq (beads-list--object-get issue 'pinned) t))
+         (not (eq (beads-list--object-get issue 'is_template) t))
+         (not (beads-list--deferred-p issue now)))))
+
+(defun beads-list--may-have-dependencies-p (issues)
+  "Return non-nil when any issue in ISSUES may have unresolved dependencies."
+  (seq-some (lambda (issue)
+              (let ((count (beads-list--object-get issue 'dependency_count)))
+                (or (not (numberp count)) (> count 0))))
+            issues))
+
+(defun beads-list--merge-ready-issues (ready-issues in-progress-issues
+                                                    &optional blocked-ids now)
+  "Combine READY-ISSUES with eligible IN-PROGRESS-ISSUES.
+Issues already in READY-ISSUES, listed in BLOCKED-IDS, withheld, or
+deferred past NOW are excluded from IN-PROGRESS-ISSUES."
+  (let ((seen (make-hash-table :test #'equal))
+        (blocked (make-hash-table :test #'equal))
+        extra)
+    (dolist (issue ready-issues)
+      (let ((id (beads-list--string (beads-list--object-get issue 'id))))
+        (unless (string-empty-p id)
+          (puthash id t seen))))
+    (dolist (id blocked-ids)
+      (puthash (beads-list--string id) t blocked))
+    (dolist (issue in-progress-issues)
+      (let ((id (beads-list--string (beads-list--object-get issue 'id))))
+        (unless (or (string-empty-p id)
+                    (gethash id seen)
+                    (gethash id blocked)
+                    (not (beads-list--ready-in-progress-p issue now)))
+          (puthash id t seen)
+          (push issue extra))))
+    (append ready-issues (nreverse extra))))
+
+(defun beads-list--finish-ready (buffer generation ready-issues
+                                        in-progress-issues &optional blocked-ids)
+  "Install merged READY-ISSUES and IN-PROGRESS-ISSUES in BUFFER for GENERATION.
+Issues listed in BLOCKED-IDS are excluded from IN-PROGRESS-ISSUES."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (= generation beads-list--refresh-generation)
+        (beads-list--install-issues
+         (beads-list--merge-ready-issues
+          ready-issues in-progress-issues blocked-ids))
+        (beads-list--refresh-quick-wins buffer generation)))))
+
+(defun beads-list--refresh-ready (buffer generation)
+  "Refresh the ready view in BUFFER for GENERATION.
+
+Like `bv', the ready view includes unblocked in-progress issues alongside
+the ready queue returned by `br ready'."
+  (let ((workspace beads-workspace)
+        (on-error (lambda (error-data)
+                    (beads-list--failure buffer generation error-data))))
+    (beads-br-async
+     (beads-list--args)
+     (lambda (ready-json)
+       (when (and (buffer-live-p buffer)
+                  (with-current-buffer buffer
+                    (= generation beads-list--refresh-generation)))
+         (let ((ready-issues (beads-json-issues ready-json)))
+           (beads-br-async
+            '("list" "--status" "in_progress" "--json")
+            (lambda (progress-json)
+              (when (and (buffer-live-p buffer)
+                         (with-current-buffer buffer
+                           (= generation beads-list--refresh-generation)))
+                (let* ((ready-ids (make-hash-table :test #'equal))
+                       (progress-issues (beads-json-issues progress-json))
+                       candidates)
+                  (dolist (issue ready-issues)
+                    (let ((id (beads-list--string
+                               (beads-list--object-get issue 'id))))
+                      (unless (string-empty-p id)
+                        (puthash id t ready-ids))))
+                  (dolist (issue progress-issues)
+                    (let ((id (beads-list--string
+                               (beads-list--object-get issue 'id))))
+                      (when (and (not (string-empty-p id))
+                                 (not (gethash id ready-ids))
+                                 (beads-list--ready-in-progress-p issue))
+                        (push issue candidates))))
+                  (setq candidates (nreverse candidates))
+                  (if (and candidates
+                           (beads-list--may-have-dependencies-p candidates))
+                      (beads-br-async
+                       '("blocked" "--limit" "0" "--json")
+                       (lambda (blocked-json)
+                         (let ((blocked-ids
+                                (mapcar (lambda (issue)
+                                          (beads-list--string
+                                           (beads-list--object-get issue 'id)))
+                                        (beads-json-issues blocked-json))))
+                           (beads-list--finish-ready
+                            buffer generation ready-issues
+                            candidates blocked-ids)))
+                       on-error workspace buffer)
+                    (beads-list--finish-ready
+                     buffer generation ready-issues candidates)))))
+            on-error workspace buffer))))
+     on-error workspace buffer)))
 
 (defun beads-list-refresh ()
   "Refresh the current issue list asynchronously."
@@ -487,12 +710,15 @@ status activity so in-progress work appears above open work."
   (let ((buffer (current-buffer))
         (generation beads-list--refresh-generation))
     (beads-list--set-busy t)
-    (beads-br-async (beads-list--args)
-                    (lambda (json)
-                      (beads-list--success buffer generation json))
-                    (lambda (error-data)
-                      (beads-list--failure buffer generation error-data))
-                    beads-workspace buffer)))
+    (if (eq beads-list-kind 'ready)
+        (beads-list--refresh-ready buffer generation)
+      (beads-br-async (beads-list--args)
+                      (lambda (json)
+                        (beads-list--success buffer generation json)
+                        (beads-list--refresh-quick-wins buffer generation))
+                      (lambda (error-data)
+                        (beads-list--failure buffer generation error-data))
+                      beads-workspace buffer))))
 
 (defun beads-list--open (kind &optional directory query)
   "Open a KIND list in DIRECTORY, optionally for search QUERY."
